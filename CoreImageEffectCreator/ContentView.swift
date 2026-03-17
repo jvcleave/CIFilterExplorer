@@ -27,6 +27,7 @@ class ContentViewModel
     @ObservationIgnored let compositionPlayer: CICompositionPlayerViewModel
     @ObservationIgnored let filterPickerViewModel: FilterPickerViewModel
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private let lastUsedVideoURLKey = "LastUsedVideoURLPath"
 
     init(compositionPlayer: CICompositionPlayerViewModel)
     {
@@ -44,25 +45,18 @@ class ContentViewModel
 
     func handleImportedURL(_ url: URL)
     {
-        if url.startAccessingSecurityScopedResource()
+        UserDefaults.standard.set(url.path, forKey: lastUsedVideoURLKey)
+        Task
         {
-            BookmarkManager.saveBookmark(for: url)
-            Task
-            {
-                await compositionPlayer.loadVideoFromURL(url)
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        else
-        {
-            Logger.error("Failed to start accessing security-scoped resource")
+            await compositionPlayer.loadVideoFromURL(url)
         }
     }
 
     func loadLastUsedVideo() async
     {
-        if let lastURL = BookmarkManager.getLastUsedVideoURL()
+        if let lastVideoPath = UserDefaults.standard.string(forKey: lastUsedVideoURLKey)
         {
+            let lastURL = URL(fileURLWithPath: lastVideoPath)
             await compositionPlayer.loadVideoFromURL(lastURL)
         }
     }
@@ -79,9 +73,11 @@ struct ContentView: View {
                         viewModel.isImporting = true
                     }
                     Button("Audit Filters") {
-                        CIFilterAuditRunner.shared.run(
-                            filterModel: viewModel.filterPickerViewModel.model
-                        )
+                        Task {
+                            await CIFilterAuditRunner.shared.runInBackground(
+                                filterModel: viewModel.filterPickerViewModel.model
+                            )
+                        }
                     }
                     Toggle("Log", isOn: $viewModel.loggingEnabled)
                         .toggleStyle(.switch)

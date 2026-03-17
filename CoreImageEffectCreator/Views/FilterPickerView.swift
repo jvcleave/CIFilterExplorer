@@ -15,7 +15,8 @@ class FilterPickerViewModel
     var fullyParameterized = false
     var minimumMacOS = "Any"
 
-    @ObservationIgnored let model = CoreImageFilterModel()
+    var model = CoreImageFilterModel()
+    var isLoading = true
     @ObservationIgnored private weak var compositionPlayer: CICompositionPlayerViewModel?
 
     var parameterEditorViewModel: FilterParameterEditorViewModel?
@@ -100,6 +101,13 @@ class FilterPickerViewModel
         compositionPlayer = player
     }
 
+    func loadModel() async
+    {
+        let loaded = await CoreImageFilterModel.load()
+        model = loaded
+        isLoading = false
+    }
+
     func selectFilter(_ filterName: String)
     {
         let analyzer = CIFilterAnalyzer(filterName: filterName)
@@ -107,11 +115,16 @@ class FilterPickerViewModel
 
         guard let compositionPlayer else { return }
 
-        let filter = analyzer.filter
-        let needsFiniteExtent = filter.requiresFiniteExtent
+        let paramStore = FilterParameterStore(filterName: filterName, filter: analyzer.filter)
+
         compositionPlayer.filters = [
             { image, sourceExtent in
-                let inputImage = needsFiniteExtent ? image.cropped(to: sourceExtent) : image
+                guard let filter = CIFilter(name: paramStore.filterName) else { return image }
+                let params = paramStore.snapshot()
+                for (key, value) in params {
+                    filter.setValue(value, forKey: key)
+                }
+                let inputImage = paramStore.needsFiniteExtent ? image.cropped(to: sourceExtent) : image
                 filter.setValue(inputImage, forKey: kCIInputImageKey)
                 filter.setDefaultsForMissingParameters(sourceExtent: sourceExtent, sourceImage: image)
                 guard filter.allRequiredParametersSet else { return image }
@@ -120,10 +133,9 @@ class FilterPickerViewModel
         ]
 
         parameterEditorViewModel = FilterParameterEditorViewModel(
-            filterWrapper: analyzer
-        ) { [weak self] updatedFilter in
-            _ = updatedFilter
-        }
+            filterWrapper: analyzer,
+            paramStore: paramStore
+        )
 
         Task
         {
@@ -179,6 +191,12 @@ struct FilterPickerView: View
 
                 Divider()
                     .padding(.top, 8)
+
+                if viewModel.isLoading {
+                    ProgressView("Loading filters...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding()
+                }
 
                 List
                 {

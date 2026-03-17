@@ -17,7 +17,7 @@ class FilterParameterEditorViewModel
     var transforms: [TransformParam] = []
 
     @ObservationIgnored let filterWrapper: CIFilterAnalyzer
-    @ObservationIgnored let onUpdate: (CIFilterAnalyzer) -> Void
+    @ObservationIgnored let paramStore: FilterParameterStore
 
     var unhandledInputKeys: [String]
     {
@@ -36,11 +36,11 @@ class FilterParameterEditorViewModel
 
     init(
         filterWrapper: CIFilterAnalyzer,
-        onUpdate: @escaping (CIFilterAnalyzer) -> Void
+        paramStore: FilterParameterStore
     )
     {
         self.filterWrapper = filterWrapper
-        self.onUpdate = onUpdate
+        self.paramStore = paramStore
         self.filterWrapper.filter.printInfo()
         buildParams()
     }
@@ -58,8 +58,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentValue: value
             ) { newValue in
-                self.filterWrapper.filter.setValue(newValue, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newValue, forKey: key)
             }
         }
 
@@ -72,8 +71,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentValue: value
             ) { newValue in
-                self.filterWrapper.filter.setValue(newValue, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newValue, forKey: key)
             }
         }
 
@@ -89,7 +87,7 @@ class FilterParameterEditorViewModel
                 || key.lowercased().contains("extent")
             if isRect, vector.count >= 4, vector.cgRectValue.isEmpty {
                 vector = CIVector(cgRect: sourceExtent)
-                filterWrapper.filter.setValue(vector, forKey: key)
+                self.paramStore.set(vector, forKey: key)
             }
 
             return VectorParam(
@@ -98,8 +96,7 @@ class FilterParameterEditorViewModel
                 currentVector: vector,
                 isRectangle: isRect
             ) { newVector in
-                self.filterWrapper.filter.setValue(newVector, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newVector, forKey: key)
             }
         }
 
@@ -110,7 +107,7 @@ class FilterParameterEditorViewModel
                 ?? CIFilter.defaultImage(forKey: key, extent: sourceExtent, sourceImage: sourceImage)
 
             if filterWrapper.filter.value(forKey: key) == nil {
-                filterWrapper.filter.setValue(currentImage, forKey: key)
+                self.paramStore.set(currentImage, forKey: key)
             }
 
             return CIImageParam(
@@ -118,8 +115,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 image: currentImage
             ) { newImage in
-                self.filterWrapper.filter.setValue(newImage, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newImage, forKey: key)
             }
         }
 
@@ -130,7 +126,7 @@ class FilterParameterEditorViewModel
                 ?? CIFilter.defaultColor(forKey: key)
 
             if filterWrapper.filter.value(forKey: key) == nil {
-                filterWrapper.filter.setValue(ciColor, forKey: key)
+                self.paramStore.set(ciColor, forKey: key)
             }
 
             return ColorParam(
@@ -138,8 +134,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentColor: ciColor
             ) { newColor in
-                self.filterWrapper.filter.setValue(newColor, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newColor, forKey: key)
             }
         }
 
@@ -151,8 +146,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentSpace: CGColorSpace(name: CGColorSpace.sRGB)
             ) { newColorSpace in
-                self.filterWrapper.filter.setValue(newColorSpace, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newColorSpace, forKey: key)
             }
         }
 
@@ -165,8 +159,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentValue: value
             ) { newValue in
-                self.filterWrapper.filter.setValue(newValue, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newValue, forKey: key)
             }
         }
 
@@ -179,8 +172,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentVector: vector
             ) { newVector in
-                self.filterWrapper.filter.setValue(newVector, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newVector, forKey: key)
             }
         }
 
@@ -193,8 +185,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentValue: value
             ) { newValue in
-                self.filterWrapper.filter.setValue(newValue, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newValue, forKey: key)
             }
         }
 
@@ -207,8 +198,7 @@ class FilterParameterEditorViewModel
                 attribute: attr,
                 currentTransform: currentTransform
             ) { newTransform in
-                self.filterWrapper.filter.setValue(newTransform, forKey: key)
-                self.onUpdate(self.filterWrapper)
+                self.paramStore.set(newTransform, forKey: key)
             }
         }
     }

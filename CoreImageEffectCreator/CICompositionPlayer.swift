@@ -11,6 +11,7 @@ class CICompositionPlayerEngine
     private var observer: Any?
     private var currentVideoURL: URL?
 
+    @MainActor
     func loadVideoFromURL(_ url: URL) async
     {
         currentVideoURL = url
@@ -60,17 +61,20 @@ class CICompositionPlayerEngine
         }
     }
 
+    @MainActor
     func reloadComposition() async
     {
         guard let url = currentVideoURL else { return }
         await loadVideoFromURL(url)
     }
 
+    @MainActor
     func currentPlayer() -> AVPlayer?
     {
         player
     }
 
+    @MainActor
     private func setupPlayer(with item: AVPlayerItem)
     {
         player = AVPlayer(playerItem: item)
@@ -80,29 +84,32 @@ class CICompositionPlayerEngine
             NotificationCenter.default.removeObserver(observer)
         }
 
+        let activePlayer = player
         observer = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
         )
-        { [weak self] _ in
-            self?.player?.seek(to: .zero)
-            self?.player?.play()
+        { _ in
+            activePlayer?.seek(to: .zero)
+            activePlayer?.play()
         }
 
         player?.play()
     }
 
+    @MainActor
     private func makeVideoComposition(for asset: AVAsset) async -> AVVideoComposition?
     {
         do
         {
+            let filterClosures = filters
             return try await AVVideoComposition.videoComposition(
                 with: asset,
-                applyingCIFiltersWithHandler: { [weak self] request in
+                applyingCIFiltersWithHandler: { request in
                     let sourceExtent = request.sourceImage.extent
                     var image = request.sourceImage.clampedToExtent()
-                    self?.filters.forEach { filterClosure in image = filterClosure(image, sourceExtent) }
+                    filterClosures.forEach { filterClosure in image = filterClosure(image, sourceExtent) }
 
                     let cropped = image.cropped(to: request.sourceImage.extent)
                     FrameStore.shared.lastFrame = cropped

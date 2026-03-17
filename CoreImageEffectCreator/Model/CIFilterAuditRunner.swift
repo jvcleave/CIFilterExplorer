@@ -1,7 +1,7 @@
 import CoreImage
 import Foundation
 
-enum FilterIssue: String, CaseIterable {
+enum FilterIssue: String, CaseIterable, Codable {
     case requiresFiniteExtent
     case hasEmptyDefaultExtent
     case failsWithDefaults
@@ -14,8 +14,8 @@ struct FilterAuditResult {
     var issues: Set<FilterIssue> = []
 }
 
-final class CIFilterAuditRunner {
-    static let shared = CIFilterAuditRunner()
+final class CIFilterAuditRunner: @unchecked Sendable {
+    nonisolated(unsafe) static let shared = CIFilterAuditRunner()
 
     private(set) var results: [String: FilterAuditResult] = [:]
     private(set) var filtersRequiringFiniteExtent: Set<String> = []
@@ -39,6 +39,23 @@ final class CIFilterAuditRunner {
     ]
 
     private init() {}
+
+    // MARK: - Background + Cached Entry Point
+
+    /// Runs the audit on a background thread. Loads from disk cache if available
+    /// for the current macOS version; otherwise runs the full audit and caches results.
+    func runInBackground(filterModel: CoreImageFilterModel) async {
+        await Task.detached(priority: .utility) {
+            if self.loadCachedResults() {
+                Logger.info("[CIFilterAudit] Loaded cached audit results")
+                return
+            }
+            self.run(filterModel: filterModel)
+            self.saveCacheFile()
+        }.value
+    }
+
+    // MARK: - Synchronous Audit (called from background)
 
     func run(filterModel: CoreImageFilterModel) {
         logLines.removeAll()
@@ -93,6 +110,70 @@ final class CIFilterAuditRunner {
         writeLogFile()
     }
 
+    // MARK: - Disk Cache
+
+    private struct AuditCache: Codable {
+        let filtersRequiringFiniteExtent: [String]
+        let filtersWithEmptyDefaultExtent: [String]
+        let filtersFailingWithDefaults: [String]
+        let filtersWithRenderErrors: [String]
+    }
+
+    private func cacheFileURL() -> URL? {
+        let fileManager = FileManager.default
+        guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+
+        let auditDir = appSupport.appendingPathComponent("CoreImageEffectCreator/Audits")
+        try? fileManager.createDirectory(at: auditDir, withIntermediateDirectories: true)
+
+        let version = ProcessInfo.processInfo.operatingSystemVersionString
+            .replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "(", with: "")
+            .replacingOccurrences(of: ")", with: "")
+        return auditDir.appendingPathComponent("audit_cache_\(version).json")
+    }
+
+    private func loadCachedResults() -> Bool {
+        guard let url = cacheFileURL(),
+              FileManager.default.fileExists(atPath: url.path) else { return false }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let cache = try JSONDecoder().decode(AuditCache.self, from: data)
+
+            filtersRequiringFiniteExtent = Set(cache.filtersRequiringFiniteExtent)
+            filtersWithEmptyDefaultExtent = Set(cache.filtersWithEmptyDefaultExtent)
+            filtersFailingWithDefaults = Set(cache.filtersFailingWithDefaults)
+            filtersWithRenderErrors = Set(cache.filtersWithRenderErrors)
+            hasRun = true
+            return true
+        } catch {
+            Logger.error("[CIFilterAudit] Failed to load cache: \(error)")
+            return false
+        }
+    }
+
+    private func saveCacheFile() {
+        guard let url = cacheFileURL() else { return }
+
+        let cache = AuditCache(
+            filtersRequiringFiniteExtent: filtersRequiringFiniteExtent.sorted(),
+            filtersWithEmptyDefaultExtent: filtersWithEmptyDefaultExtent.sorted(),
+            filtersFailingWithDefaults: filtersFailingWithDefaults.sorted(),
+            filtersWithRenderErrors: filtersWithRenderErrors.sorted()
+        )
+
+        do {
+            let data = try JSONEncoder().encode(cache)
+            try data.write(to: url, options: .atomic)
+            Logger.info("[CIFilterAudit] Cache written to: \(url.path)")
+        } catch {
+            Logger.error("[CIFilterAudit] Failed to write cache: \(error)")
+        }
+    }
+
+    // MARK: - Per-Filter Audit
+
     private func auditFilter(
         name: String,
         testImage: CIImage,
@@ -106,13 +187,18 @@ final class CIFilterAuditRunner {
         for key in filter.inputKeys {
             guard let attr = filter.attributes[key] as? [String: Any] else { continue }
             let classType = attr[kCIAttributeClass] as? String
-            if classType == "CIVector",
-               let defaultVec = attr[kCIAttributeDefault] as? CIVector,
-               defaultVec.count >= 4,
-               defaultVec.cgRectValue.isEmpty
-            {
-                result.issues.insert(.hasEmptyDefaultExtent)
-                log("[CIFilterAudit] \(name): hasEmptyDefaultExtent (\(key))")
+            let attributeType = attr[kCIAttributeType] as? String
+            let looksLikeExtentVector = classType == "CIVector"
+                && (attributeType == kCIAttributeTypeRectangle || key.lowercased().contains("extent"))
+
+            if looksLikeExtentVector {
+                if let defaultVec = attr[kCIAttributeDefault] as? CIVector,
+                   defaultVec.count >= 4,
+                   defaultVec.cgRectValue.isEmpty
+                {
+                    result.issues.insert(.hasEmptyDefaultExtent)
+                    log("[CIFilterAudit] \(name): hasEmptyDefaultExtent (\(key))")
+                }
             }
         }
 
@@ -156,7 +242,7 @@ final class CIFilterAuditRunner {
         // Test with infinite (clamped) input to detect finite-extent requirements
         let infiniteImage = testImage.clampedToExtent()
 
-        let infiniteSuccess = ObjCExceptionCatcher.`try`({
+        _ = ObjCExceptionCatcher.`try`({
             guard let infiniteFilter = CIFilter(name: name) else { return }
             infiniteFilter.setValue(infiniteImage, forKey: kCIInputImageKey)
             infiniteFilter.setDefaultsForMissingParameters(sourceExtent: testExtent, sourceImage: infiniteImage)

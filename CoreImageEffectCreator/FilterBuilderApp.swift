@@ -4,15 +4,16 @@ import SwiftUI
 struct FilterBuilderApp: App {
     @State private var contentViewModel = ContentViewModel(compositionPlayer: CICompositionPlayerViewModel())
 
-    init() {
-        BookmarkManager.restoreScopedBookmarks()
-    }
-
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: contentViewModel)
                 .task {
-                    await contentViewModel.loadLastUsedVideo()
+                    await contentViewModel.filterPickerViewModel.loadModel()
+                    async let audit: () = CIFilterAuditRunner.shared.runInBackground(
+                        filterModel: contentViewModel.filterPickerViewModel.model
+                    )
+                    async let video: () = contentViewModel.loadLastUsedVideo()
+                    _ = await (audit, video)
                 }
         }
     }
