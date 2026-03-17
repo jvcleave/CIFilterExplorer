@@ -3,16 +3,19 @@ import CoreImage
 import Foundation
 
 @MainActor
-class CICompositionPlayer: ObservableObject, @unchecked Sendable
+@Observable
+class CICompositionPlayer
 {
-    @Published var playerItem: AVPlayerItem?
-    private var player: AVPlayer?
-    private var observer: Any?
+    var playerItem: AVPlayerItem?
 
-    var filters: [(CIImage) -> CIImage] = []
+    @ObservationIgnored private var player: AVPlayer?
+    @ObservationIgnored private var observer: Any?
+    @ObservationIgnored var filters: [(CIImage) -> CIImage] = []
+    @ObservationIgnored private var currentVideoURL: URL?
 
-    func loadVideo(from url: URL) async
+    func loadVideoFromURL(_ url: URL) async
     {
+        currentVideoURL = url
         let asset = AVURLAsset(url: url)
 
         do
@@ -21,21 +24,28 @@ class CICompositionPlayer: ObservableObject, @unchecked Sendable
             guard let assetTrack = videoTracks.first
             else
             {
-                print("No video tracks found.")
+                Logger.error("No video tracks found.")
                 return
             }
 
             let duration = try await asset.load(.duration)
 
             let composition = AVMutableComposition()
-            guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+            guard let videoTrack = composition.addMutableTrack(
+                withMediaType: .video,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            )
             else
             {
-                print("Failed to create mutable video track.")
+                Logger.error("Failed to create mutable video track.")
                 return
             }
 
-            try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: assetTrack, at: .zero)
+            try videoTrack.insertTimeRange(
+                CMTimeRange(start: .zero, duration: duration),
+                of: assetTrack,
+                at: .zero
+            )
 
             let item = AVPlayerItem(asset: composition)
             if let videoComposition = await makeVideoComposition(for: asset)
@@ -48,15 +58,25 @@ class CICompositionPlayer: ObservableObject, @unchecked Sendable
         }
         catch
         {
-            print("Error loading asset: \(error)")
+            Logger.error("Error loading asset: \(error)")
         }
+    }
+
+    func reloadComposition() async
+    {
+        guard let url = currentVideoURL else { return }
+        await loadVideoFromURL(url)
+    }
+
+    func currentPlayer() -> AVPlayer?
+    {
+        player
     }
 
     private func setupPlayer(with item: AVPlayerItem)
     {
         player = AVPlayer(playerItem: item)
 
-        // Remove any previous observers
         if let observer = observer
         {
             NotificationCenter.default.removeObserver(observer)
@@ -75,11 +95,6 @@ class CICompositionPlayer: ObservableObject, @unchecked Sendable
         player?.play()
     }
 
-    func currentPlayer() -> AVPlayer?
-    {
-        player
-    }
-
     private func makeVideoComposition(for asset: AVAsset) async -> AVVideoComposition?
     {
         do
@@ -88,9 +103,8 @@ class CICompositionPlayer: ObservableObject, @unchecked Sendable
                 with: asset,
                 applyingCIFiltersWithHandler: { [weak self] request in
                     var image = request.sourceImage.clampedToExtent()
-                    self?.filters.forEach { image = $0(image) }
+                    self?.filters.forEach { filterClosure in image = filterClosure(image) }
 
-                    // Crop to original video frame
                     let cropped = image.cropped(to: request.sourceImage.extent)
                     FrameStore.shared.lastFrame = cropped
 
@@ -100,7 +114,7 @@ class CICompositionPlayer: ObservableObject, @unchecked Sendable
         }
         catch
         {
-            print("Failed to create video composition: \(error)")
+            Logger.error("Failed to create video composition: \(error)")
             return nil
         }
     }

@@ -1,14 +1,10 @@
 import CoreImage
 
-
-
-
-
-public class CoreImageFilterModel: ObservableObject
+struct CoreImageFilterModel
 {
-    public var allImageKeys = [String]()
-    public var filterDict = [String: [String]]()
-    public var sections = [String]()
+    var allImageKeys = [String]()
+    var filterDict = [String: [String]]()
+    var sections = [String]()
 
     private let selectedFilterCategories = [
         kCICategoryDistortionEffect,
@@ -56,8 +52,10 @@ public class CoreImageFilterModel: ObservableObject
         "inputMask",
     ]
 
-    public init()
+    init()
     {
+        var unhandledKeyCounts: [String: Int] = [:]
+
         for category in selectedFilterCategories
         {
             let filterNames = CIFilter.filterNames(inCategory: category)
@@ -77,6 +75,16 @@ public class CoreImageFilterModel: ObservableObject
                 {
                     allImageKeys.append(imageKey)
                 }
+
+                let analyzer = CIFilterAnalyzer(filterName: filterName)
+                if analyzer.hasUnhandledInputs
+                {
+                    for key in analyzer.unhandledInputKeys
+                    {
+                        unhandledKeyCounts[key, default: 0] += 1
+                    }
+                    Logger.debug("\(analyzer.filter.name): \(analyzer.attributes)")
+                }
             }
 
             if !supportedFilters.isEmpty
@@ -85,31 +93,15 @@ public class CoreImageFilterModel: ObservableObject
                 sections.append(category)
             }
         }
-        print("allImageKeys \(allImageKeys)")
-        printInputTypes(allImageKeys);
+        let sortedUnhandled = unhandledKeyCounts.sorted { $0.value > $1.value }
 
-    }
-
-    
-    func printInputTypes(_ inputKeys: [String]) {
-        for category in selectedFilterCategories {
-            let filterNames = CIFilter.filterNames(inCategory: category)
-            for filterName in filterNames {
-                guard let filter = CIFilter(name: filterName) else { continue }
-                
-                for key in inputKeys {
-                    guard let attr = filter.attributes[key] as? [String: Any],
-                          let type = attr[kCIAttributeClass] as? String else {
-                        continue
-                    }
-                    
-                    print("🔹 \(filterName): \(key) → \(type)")
-                }
-            }
+        Logger.debug("Unhandled Input Keys by Frequency:")
+        for (key, count) in sortedUnhandled {
+            Logger.debug("  \(key): \(count)")
         }
     }
-    
-    public func isSupported(_ filterName: String) -> Bool
+
+    func isSupported(_ filterName: String) -> Bool
     {
         guard let filter = CIFilter(name: filterName) else { return false }
         if !filter.hasInputKey("inputImage") { return false }
@@ -117,12 +109,7 @@ public class CoreImageFilterModel: ObservableObject
         return true
     }
 
-    public func numberOfRowsInSection(_ section: Int) -> Int
-    {
-        return filterDict[sections[section]]?.count ?? 0
-    }
-
-    public func getSectionTitle(_ section: Int) -> String
+    func sectionTitle(_ section: Int) -> String
     {
         let filterSection = sections[section]
         return CIFilter.localizedName(forCategory: filterSection)

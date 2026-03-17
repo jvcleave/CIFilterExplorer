@@ -12,47 +12,47 @@ extension CIFilter
 {
     public func printInfo()
     {
-        print("\n=== \(self.name) ===")
-        
+        Logger.debug("\n=== \(self.name) ===")
+
         let attributeDict = self.getAttributesDict()
         for (key, value) in attributeDict
         {
-            print("\n🔹 Attribute Key: \(key)")
+            Logger.debug("\nAttribute Key: \(key)")
             if let dict = value as? [String: Any]
             {
                 for (subKey, subValue) in dict
                 {
-                    print("   • \(subKey): \(subValue)")
+                    Logger.debug("   \(subKey): \(subValue)")
                 }
             }
             else
             {
-                print("   • Value: \(value)")
+                Logger.debug("   Value: \(value)")
             }
         }
-        
-        print("\nEditable Parameters:")
+
+        Logger.debug("\nEditable Parameters:")
         for key in self.getSliderInputKeys()
         {
             let value = self.value(forKey: key) ?? "nil"
-            print("  Slider - \(key): \(value)")
+            Logger.debug("  Slider - \(key): \(value)")
         }
         for key in self.getBoolInputKeys()
         {
             let value = self.value(forKey: key) ?? "nil"
-            print("  Toggle - \(key): \(value)")
+            Logger.debug("  Toggle - \(key): \(value)")
         }
-        for vector in self.getFilterVectors()
+        for vector in self.getEffectFilterVectors()
         {
-            print("  Vector - \(vector.name): \(vector.vector)")
+            Logger.debug("  Vector - \(vector.name): \(vector.vector)")
         }
         for key in self.getColorInputKeys()
         {
             let value = self.value(forKey: key) ?? "nil"
-            print("  Color - \(key): \(value)")
+            Logger.debug("  Color - \(key): \(value)")
         }
-        
-        print("=== End Filter Info ===\n")
+
+        Logger.debug("=== End Filter Info ===\n")
     }
     public func getAttributesDict() -> [String: Any] {
         return attributes
@@ -74,8 +74,8 @@ extension CIFilter
         return inputKeys.contains(keyToFind)
     }
 
-    public func getFilterVectors() -> [FilterVector] {
-        var result: [FilterVector] = []
+    public func getEffectFilterVectors() -> [CIFilterVector] {
+        var result: [CIFilterVector] = []
         
         for inputKey in getRawInputKeys() {
             if let attribute = attributes[inputKey] as? [String : AnyObject],
@@ -83,7 +83,7 @@ extension CIFilter
                 
                 let displayName = attribute[kCIAttributeDisplayName] as? String ?? inputKey
                 
-                let filterVector = FilterVector(
+                let filterVector = CIFilterVector(
                     key: inputKey,
                     name: displayName,
                     vector: defaultVector,
@@ -159,6 +159,59 @@ extension CIFilter
         }
     }
 
+    public func getUnboundedScalarKeys() -> [String]
+    {
+        getRawInputKeys().filter
+        { key in
+            guard let entry = attributes[key] as? [String: Any] else { return false }
+            let classType = entry[kCIAttributeClass] as? String
+            let attrType = entry[kCIAttributeType] as? String
+            let hasSlider = entry.keys.contains(where: { $0.localizedCaseInsensitiveContains("slider") })
+            let hasMinMax = entry[kCIAttributeMin] != nil && entry[kCIAttributeMax] != nil
+
+            return classType == "NSNumber"
+                && attrType != kCIAttributeTypeBoolean
+                && !hasSlider
+                && !hasMinMax
+        }
+    }
+
+    public func getPositionVectorKeys() -> [String]
+    {
+        getRawInputKeys().filter
+        { key in
+            guard let entry = attributes[key] as? [String: Any] else { return false }
+            let classType = entry[kCIAttributeClass] as? String
+            let attrType = entry[kCIAttributeType] as? String
+
+            return classType == "CIVector"
+                && (attrType == kCIAttributeTypePosition
+                    || attrType == kCIAttributeTypeRectangle
+                    || attrType == "CIAttributeTypePosition3")
+                && !(entry[kCIAttributeDefault] is CIVector)
+        }
+    }
+
+    public func getStringInputKeys() -> [String]
+    {
+        getRawInputKeys().filter
+        { key in
+            let entry = attributes[key] as? [String: Any]
+            let classType = entry?[kCIAttributeClass] as? String
+            return classType == "NSString"
+        }
+    }
+
+    public func getTransformKeys() -> [String]
+    {
+        getRawInputKeys().filter
+        { key in
+            let entry = attributes[key] as? [String: Any]
+            let classType = entry?[kCIAttributeClass] as? String
+            return classType == "NSAffineTransform"
+        }
+    }
+
     public func hasInputCenter() -> Bool
     {
         hasInputKey("inputCenter")
@@ -198,7 +251,7 @@ extension CIFilter
     var handledInputKeys: Set<String> {
         let sliderKeys = getSliderInputKeys()
         let boolKeys = getBoolInputKeys()
-        let vectorKeys = getFilterVectors().compactMap { $0.name }
+        let vectorKeys = getEffectFilterVectors().compactMap { $0.name }
         let imageKeys = getImageInputKeys()
         return Set(sliderKeys + boolKeys + vectorKeys + imageKeys)
     }
@@ -209,9 +262,7 @@ extension CIFilter
     }
     
     var hasUnhandledInputKeys: Bool {
-        print("\(name) unhandledInputKeys: \(unhandledInputKeys)")
-        
-
+        Logger.debug("\(name) unhandledInputKeys: \(unhandledInputKeys)")
         return !unhandledInputKeys.isEmpty
     }
 }
