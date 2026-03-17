@@ -1,42 +1,46 @@
 import CoreImage
 import SwiftUI
-/*
- 🔹 Attribute Key: inputBias
- • CIAttributeDisplayName: Bias
- • CIAttributeClass: NSNumber
- • CIAttributeDescription: A value that is added to the RGBA components of the output pixel.
- • CIAttributeType: CIAttributeTypeScalar
- • CIAttributeIdentity: 0
- • CIAttributeDefault: 0
 
- */
-
-import SwiftUI
-import CoreImage
-
-
-
-class FilterParameterEditorViewModel: ObservableObject
+@MainActor
+@Observable
+class FilterParameterEditorViewModel
 {
-    @Published var sliders: [SliderParam] = []
-    @Published var toggles: [ToggleParam] = []
-    @Published var vectors: [VectorParam] = []
-    @Published var imageInputs: [CIImageParam] = []
-    @Published var colors: [ColorParam] = []
-    
-    let filterWrapper: CIFilterAnalyzer
-    let onUpdate: (CIFilterAnalyzer) -> Void
+    var sliders: [SliderParam] = []
+    var toggles: [ToggleParam] = []
+    var vectors: [VectorParam] = []
+    var imageInputs: [CIImageParam] = []
+    var colors: [ColorParam] = []
+    var colorSpaces: [ColorSpaceParam] = []
+    var scalars: [ScalarParam] = []
+    var positions: [PositionParam] = []
+    var strings: [StringParam] = []
+    var transforms: [TransformParam] = []
+
+    @ObservationIgnored let filterWrapper: CIFilterAnalyzer
+    @ObservationIgnored let onUpdate: (CIFilterAnalyzer) -> Void
 
     var unhandledInputKeys: [String]
     {
         return filterWrapper.unhandledInputKeys
     }
 
-    init(filterWrapper: CIFilterAnalyzer, onUpdate: @escaping (CIFilterAnalyzer) -> Void)
+    var filterDisplayName: String
+    {
+        filterWrapper.displayName
+    }
+
+    var filterTechnicalName: String
+    {
+        filterWrapper.filter.name
+    }
+
+    init(
+        filterWrapper: CIFilterAnalyzer,
+        onUpdate: @escaping (CIFilterAnalyzer) -> Void
+    )
     {
         self.filterWrapper = filterWrapper
         self.onUpdate = onUpdate
-
         self.filterWrapper.filter.printInfo()
         buildParams()
     }
@@ -45,77 +49,156 @@ class FilterParameterEditorViewModel: ObservableObject
         sliders = filterWrapper.sliderKeys.compactMap { key in
             guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
             let value = (filterWrapper.filter.value(forKey: key) as? NSNumber)?.floatValue ?? 0
-            
-            return SliderParam(key: key, attribute: attr, currentValue: value) { newValue in
+
+            return SliderParam(
+                key: key,
+                attribute: attr,
+                currentValue: value
+            ) { newValue in
                 self.filterWrapper.filter.setValue(newValue, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
-        
+
         toggles = filterWrapper.boolKeys.compactMap { key in
             guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
             let value = filterWrapper.filter.value(forKey: key) as? Bool ?? false
-            
-            return ToggleParam(key: key, attribute: attr, currentValue: value) { newValue in
+
+            return ToggleParam(
+                key: key,
+                attribute: attr,
+                currentValue: value
+            ) { newValue in
                 self.filterWrapper.filter.setValue(newValue, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
-        
+
         vectors = filterWrapper.vectorKeys.compactMap { key in
             guard
                 let attr = filterWrapper.attributes[key] as? [String: Any],
                 let vector = filterWrapper.filter.value(forKey: key) as? CIVector
             else { return nil }
-            
-            return VectorParam(key: key, attribute: attr, currentVector: vector) { newVector in
+
+            return VectorParam(
+                key: key,
+                attribute: attr,
+                currentVector: vector
+            ) { newVector in
                 self.filterWrapper.filter.setValue(newVector, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
-        
+
         let sourceImage = FrameStore.shared.lastFrame
-        
+        let sourceExtent = sourceImage.extent
+
         imageInputs = filterWrapper.imageInputKeys.compactMap { key in
             guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
-            
-            return CIImageParam(key: key, attribute: attr, image: sourceImage) { newImage in
+
+            let currentImage = (filterWrapper.filter.value(forKey: key) as? CIImage)
+                ?? CIFilter.defaultImage(forKey: key, extent: sourceExtent, sourceImage: sourceImage)
+
+            if filterWrapper.filter.value(forKey: key) == nil {
+                filterWrapper.filter.setValue(currentImage, forKey: key)
+            }
+
+            return CIImageParam(
+                key: key,
+                attribute: attr,
+                image: currentImage
+            ) { newImage in
                 self.filterWrapper.filter.setValue(newImage, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
-        colors = filterWrapper.colorKeys.compactMap { key in
-            guard
-                let attr = filterWrapper.attributes[key] as? [String: Any],
-                let ciColor = filterWrapper.filter.value(forKey: key) as? CIColor
-            else { return nil }
-            
-            return ColorParam(key: key, attribute: attr, currentColor: ciColor) { newColor in
-                
-                print("newColor \(newColor) FOR KEY \(key)")
-                
 
+        colors = filterWrapper.colorKeys.compactMap { key in
+            guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
+
+            let ciColor = (filterWrapper.filter.value(forKey: key) as? CIColor)
+                ?? CIFilter.defaultColor(forKey: key)
+
+            if filterWrapper.filter.value(forKey: key) == nil {
+                filterWrapper.filter.setValue(ciColor, forKey: key)
+            }
+
+            return ColorParam(
+                key: key,
+                attribute: attr,
+                currentColor: ciColor
+            ) { newColor in
                 self.filterWrapper.filter.setValue(newColor, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
 
-        //printUnhandledInputKeys()
-    }
+        colorSpaces = filterWrapper.colorSpaceKeys.compactMap { key in
+            let attr = filterWrapper.attributes[key] as? [String: Any] ?? [:]
 
+            return ColorSpaceParam(
+                key: key,
+                attribute: attr,
+                currentSpace: CGColorSpace(name: CGColorSpace.sRGB)
+            ) { newColorSpace in
+                self.filterWrapper.filter.setValue(newColorSpace, forKey: key)
+                self.onUpdate(self.filterWrapper)
+            }
+        }
 
-    private func printUnhandledInputKeys()
-    {
-        let handledKeys = Set(sliders.map(\.key) + toggles.map(\.key) + vectors.map(\.key) + imageInputs.map(\.key))
-        let allInputKeys = filterWrapper.allInputKeys
+        scalars = filterWrapper.scalarKeys.compactMap { key in
+            guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
+            let value = (filterWrapper.filter.value(forKey: key) as? NSNumber)?.floatValue ?? 0
 
-        let unhandled = allInputKeys.subtracting(handledKeys).subtracting(filterWrapper.ignoredKeys)
-        if !unhandled.isEmpty
-        {
-            print("⚠️ Unhandled Input Keys for filter \(filterWrapper.filter.name):")
-            for key in unhandled
-            {
-                print("  • \(key)")
+            return ScalarParam(
+                key: key,
+                attribute: attr,
+                currentValue: value
+            ) { newValue in
+                self.filterWrapper.filter.setValue(newValue, forKey: key)
+                self.onUpdate(self.filterWrapper)
+            }
+        }
+
+        positions = filterWrapper.positionKeys.compactMap { key in
+            guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
+            let vector = filterWrapper.filter.value(forKey: key) as? CIVector ?? CIVector(x: 0, y: 0)
+
+            return PositionParam(
+                key: key,
+                attribute: attr,
+                currentVector: vector
+            ) { newVector in
+                self.filterWrapper.filter.setValue(newVector, forKey: key)
+                self.onUpdate(self.filterWrapper)
+            }
+        }
+
+        strings = filterWrapper.stringKeys.compactMap { key in
+            guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
+            let value = filterWrapper.filter.value(forKey: key) as? String ?? ""
+
+            return StringParam(
+                key: key,
+                attribute: attr,
+                currentValue: value
+            ) { newValue in
+                self.filterWrapper.filter.setValue(newValue, forKey: key)
+                self.onUpdate(self.filterWrapper)
+            }
+        }
+
+        transforms = filterWrapper.transformKeys.compactMap { key in
+            guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
+            let currentTransform = filterWrapper.filter.value(forKey: key) as? NSAffineTransform
+
+            return TransformParam(
+                key: key,
+                attribute: attr,
+                currentTransform: currentTransform
+            ) { newTransform in
+                self.filterWrapper.filter.setValue(newTransform, forKey: key)
+                self.onUpdate(self.filterWrapper)
             }
         }
     }
@@ -123,12 +206,7 @@ class FilterParameterEditorViewModel: ObservableObject
 
 struct FilterParameterEditorView: View
 {
-    @StateObject private var viewModel: FilterParameterEditorViewModel
-
-    init(filterWrapper: CIFilterAnalyzer, onUpdate: @escaping (CIFilterAnalyzer) -> Void)
-    {
-        _viewModel = StateObject(wrappedValue: FilterParameterEditorViewModel(filterWrapper: filterWrapper, onUpdate: onUpdate))
-    }
+    var viewModel: FilterParameterEditorViewModel
 
     var body: some View
     {
@@ -136,17 +214,15 @@ struct FilterParameterEditorView: View
         {
             VStack(alignment: .leading, spacing: 20)
             {
-                // Filter name and technical name
                 VStack(alignment: .leading, spacing: 4)
                 {
-                    Text(viewModel.filterWrapper.displayName)
+                    Text(viewModel.filterDisplayName)
                         .font(.title2)
-                    Text(viewModel.filterWrapper.filter.name)
+                    Text(viewModel.filterTechnicalName)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
 
-                // Sliders
                 if !viewModel.sliders.isEmpty
                 {
                     VStack(alignment: .leading, spacing: 8)
@@ -159,7 +235,18 @@ struct FilterParameterEditorView: View
                     }
                 }
 
-                // Toggles
+                if !viewModel.scalars.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Text("Values").font(.headline)
+                        ForEach(viewModel.scalars)
+                        { scalar in
+                            ScalarParamView(param: scalar)
+                        }
+                    }
+                }
+
                 if !viewModel.toggles.isEmpty
                 {
                     VStack(alignment: .leading, spacing: 8)
@@ -172,7 +259,6 @@ struct FilterParameterEditorView: View
                     }
                 }
 
-                // Vectors
                 if !viewModel.vectors.isEmpty
                 {
                     VStack(alignment: .leading, spacing: 8)
@@ -185,7 +271,18 @@ struct FilterParameterEditorView: View
                     }
                 }
 
-                // CIImage inputs
+                if !viewModel.positions.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Text("Positions").font(.headline)
+                        ForEach(viewModel.positions)
+                        { position in
+                            PositionParamView(param: position)
+                        }
+                    }
+                }
+
                 if !viewModel.imageInputs.isEmpty
                 {
                     VStack(alignment: .leading, spacing: 8)
@@ -208,11 +305,42 @@ struct FilterParameterEditorView: View
                         }
                     }
                 }
-                
-                
 
-                
-                // Unhandled keys
+                if !viewModel.colorSpaces.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Text("Color Spaces").font(.headline)
+                        ForEach(viewModel.colorSpaces) { param in
+                            ColorSpaceParamView(param: param)
+                        }
+                    }
+                }
+
+                if !viewModel.strings.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Text("Text Inputs").font(.headline)
+                        ForEach(viewModel.strings)
+                        { stringParam in
+                            StringParamView(param: stringParam)
+                        }
+                    }
+                }
+
+                if !viewModel.transforms.isEmpty
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Text("Transforms").font(.headline)
+                        ForEach(viewModel.transforms)
+                        { transform in
+                            TransformParamView(param: transform)
+                        }
+                    }
+                }
+
                 if !viewModel.unhandledInputKeys.isEmpty
                 {
                     VStack(alignment: .leading, spacing: 4)

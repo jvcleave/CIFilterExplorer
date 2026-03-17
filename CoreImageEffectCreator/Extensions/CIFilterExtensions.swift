@@ -265,4 +265,105 @@ extension CIFilter
         Logger.debug("\(name) unhandledInputKeys: \(unhandledInputKeys)")
         return !unhandledInputKeys.isEmpty
     }
+
+    /// Returns true if this filter requires a finite-extent input image.
+    var requiresFiniteExtent: Bool {
+        for key in inputKeys {
+            guard let attr = attributes[key] as? [String: Any] else { continue }
+            let classType = attr[kCIAttributeClass] as? String
+            if key == "inputExtent", classType == "CIVector" {
+                if let defaultVec = attr[kCIAttributeDefault] as? CIVector,
+                   defaultVec.cgRectValue == .zero {
+                    return true
+                }
+            }
+        }
+        let finiteExtentFilters: Set<String> = [
+            "CISignedDistanceGradientFromRedMask",
+        ]
+        return finiteExtentFilters.contains(name)
+    }
+
+    /// Sets sensible default values for any required parameters that are currently nil.
+    func setDefaultsForMissingParameters(sourceExtent: CGRect, sourceImage: CIImage? = nil) {
+        for key in inputKeys where key != kCIInputImageKey {
+            if value(forKey: key) != nil { continue }
+
+            guard let attr = attributes[key] as? [String: Any] else { continue }
+            let classType = attr[kCIAttributeClass] as? String
+
+            switch classType {
+            case "CIColor":
+                setValue(CIFilter.defaultColor(forKey: key), forKey: key)
+            case "CIVector":
+                let attrType = attr[kCIAttributeType] as? String
+                if attrType == kCIAttributeTypeRectangle || key.lowercased().contains("extent") {
+                    setValue(CIVector(cgRect: sourceExtent), forKey: key)
+                } else if attrType == kCIAttributeTypePosition {
+                    setValue(CIVector(x: sourceExtent.midX, y: sourceExtent.midY), forKey: key)
+                } else {
+                    setValue(CIVector(x: 0, y: 0), forKey: key)
+                }
+            case "CIImage":
+                setValue(CIFilter.defaultImage(forKey: key, extent: sourceExtent, sourceImage: sourceImage), forKey: key)
+            case "NSNumber":
+                setValue(NSNumber(value: 0), forKey: key)
+            default:
+                break
+            }
+        }
+    }
+
+    /// Returns a contextually appropriate default CIColor for a given parameter key.
+    static func defaultColor(forKey key: String) -> CIColor {
+        let lower = key.lowercased()
+        if lower.contains("background") {
+            return CIColor.black
+        } else if lower.contains("shadow") {
+            return CIColor(red: 0.2, green: 0.2, blue: 0.2)
+        } else if lower.contains("highlight") {
+            return CIColor(red: 0.9, green: 0.9, blue: 0.9)
+        } else {
+            return CIColor.white
+        }
+    }
+
+    /// Returns a contextually appropriate default CIImage for a given parameter key.
+    static func defaultImage(forKey key: String, extent: CGRect, sourceImage: CIImage?) -> CIImage {
+        let lower = key.lowercased()
+
+        if lower.contains("mask") {
+            return CIImage(color: CIColor.white).cropped(to: extent)
+        }
+        if lower.contains("background") {
+            return CIImage(color: CIColor.black).cropped(to: extent)
+        }
+        if lower.contains("gradient") || lower.contains("shading") {
+            let gradient = CIFilter(name: "CILinearGradient")!
+            gradient.setValue(CIVector(x: extent.minX, y: extent.minY), forKey: "inputPoint0")
+            gradient.setValue(CIColor.black, forKey: "inputColor0")
+            gradient.setValue(CIVector(x: extent.maxX, y: extent.maxY), forKey: "inputPoint1")
+            gradient.setValue(CIColor.white, forKey: "inputColor1")
+            return gradient.outputImage?.cropped(to: extent)
+                ?? CIImage(color: CIColor.gray).cropped(to: extent)
+        }
+        if lower.contains("displacement") {
+            return CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: extent)
+        }
+        if let src = sourceImage {
+            return src.cropped(to: extent)
+        }
+        return FrameStore.shared.lastFrame.cropped(to: extent)
+    }
+
+    /// Returns true if all required input parameters have non-nil values.
+    var allRequiredParametersSet: Bool {
+        for key in inputKeys {
+            if value(forKey: key) == nil {
+                Logger.warning("\(name): required parameter '\(key)' is still nil after defaults")
+                return false
+            }
+        }
+        return true
+    }
 }

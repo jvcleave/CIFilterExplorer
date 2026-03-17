@@ -10,7 +10,7 @@ class CICompositionPlayer
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var observer: Any?
-    @ObservationIgnored var filters: [(CIImage) -> CIImage] = []
+    @ObservationIgnored var filters: [(CIImage, CGRect) -> CIImage] = []
     @ObservationIgnored private var currentVideoURL: URL?
 
     func loadVideoFromURL(_ url: URL) async
@@ -102,8 +102,9 @@ class CICompositionPlayer
             return try await AVVideoComposition.videoComposition(
                 with: asset,
                 applyingCIFiltersWithHandler: { [weak self] request in
+                    let sourceExtent = request.sourceImage.extent
                     var image = request.sourceImage.clampedToExtent()
-                    self?.filters.forEach { filterClosure in image = filterClosure(image) }
+                    self?.filters.forEach { filterClosure in image = filterClosure(image, sourceExtent) }
 
                     let cropped = image.cropped(to: request.sourceImage.extent)
                     FrameStore.shared.lastFrame = cropped
