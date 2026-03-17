@@ -28,6 +28,7 @@ struct CoreImageFilterModel
         kCICategoryHighDynamicRange,
         kCICategoryBuiltIn,
         kCICategoryFilterGenerator,
+        "CICategoryXMPSerializable",
         "CICategoryApplePrivate",
     ]
 
