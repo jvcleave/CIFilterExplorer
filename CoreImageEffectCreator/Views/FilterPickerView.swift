@@ -16,7 +16,7 @@ class FilterPickerViewModel
     var minimumMacOS = "Any"
 
     @ObservationIgnored let model = CoreImageFilterModel()
-    @ObservationIgnored private weak var compositionPlayer: CICompositionPlayer?
+    @ObservationIgnored private weak var compositionPlayer: CICompositionPlayerViewModel?
 
     var parameterEditorViewModel: FilterParameterEditorViewModel?
 
@@ -95,7 +95,7 @@ class FilterPickerViewModel
         return result
     }
 
-    func setCompositionPlayer(_ player: CICompositionPlayer)
+    func setCompositionPlayer(_ player: CICompositionPlayerViewModel)
     {
         compositionPlayer = player
     }

@@ -46,6 +46,9 @@ class FilterParameterEditorViewModel
     }
 
     private func buildParams() {
+        let sourceImage = FrameStore.shared.lastFrame
+        let sourceExtent = sourceImage.extent
+
         sliders = filterWrapper.sliderKeys.compactMap { key in
             guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }
             let value = (filterWrapper.filter.value(forKey: key) as? NSNumber)?.floatValue ?? 0
@@ -77,21 +80,28 @@ class FilterParameterEditorViewModel
         vectors = filterWrapper.vectorKeys.compactMap { key in
             guard
                 let attr = filterWrapper.attributes[key] as? [String: Any],
-                let vector = filterWrapper.filter.value(forKey: key) as? CIVector
+                var vector = filterWrapper.filter.value(forKey: key) as? CIVector
             else { return nil }
+
+            // Replace empty/zero extent rectangles with the actual source extent
+            let attrType = attr[kCIAttributeType] as? String
+            let isRect = attrType == kCIAttributeTypeRectangle
+                || key.lowercased().contains("extent")
+            if isRect, vector.count >= 4, vector.cgRectValue.isEmpty {
+                vector = CIVector(cgRect: sourceExtent)
+                filterWrapper.filter.setValue(vector, forKey: key)
+            }
 
             return VectorParam(
                 key: key,
                 attribute: attr,
-                currentVector: vector
+                currentVector: vector,
+                isRectangle: isRect
             ) { newVector in
                 self.filterWrapper.filter.setValue(newVector, forKey: key)
                 self.onUpdate(self.filterWrapper)
             }
         }
-
-        let sourceImage = FrameStore.shared.lastFrame
-        let sourceExtent = sourceImage.extent
 
         imageInputs = filterWrapper.imageInputKeys.compactMap { key in
             guard let attr = filterWrapper.attributes[key] as? [String: Any] else { return nil }

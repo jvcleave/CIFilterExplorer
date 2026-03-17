@@ -42,6 +42,15 @@ struct VectorParamView: View
 
     private func axisLabel(for index: Int) -> String
     {
+        if param.isRectangle {
+            switch index {
+            case 0: return "X:"
+            case 1: return "Y:"
+            case 2: return "W:"
+            case 3: return "H:"
+            default: return "Component \(index + 1):"
+            }
+        }
         switch index
         {
         case 0: return "X:"

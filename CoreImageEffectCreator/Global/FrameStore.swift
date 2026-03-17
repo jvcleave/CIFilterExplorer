@@ -2,13 +2,14 @@ import CoreImage
 import Foundation
 import AVFoundation
 import CoreImage.CIFilterBuiltins
+import os
 
-@MainActor
-final class FrameStore {
+final class FrameStore: @unchecked Sendable {
     static let shared = FrameStore()
-    
+
     private var _lastFrame: CIImage
-    
+    private var _lock = os_unfair_lock()
+
     private init() {
         let defaultSize = CGSize(width: 1280, height: 720)
         let checker = FrameStore.createCheckerboardCGImage(
@@ -19,19 +20,28 @@ final class FrameStore {
         )
         _lastFrame = CIImage(cgImage: checker!)
     }
-    
+
     var lastFrame: CIImage {
-        get { _lastFrame }
+        get {
+            os_unfair_lock_lock(&_lock)
+            defer { os_unfair_lock_unlock(&_lock) }
+            return _lastFrame
+        }
         set {
+            os_unfair_lock_lock(&_lock)
+            defer { os_unfair_lock_unlock(&_lock) }
             _lastFrame = newValue
         }
     }
-    
+
     /// Converts the last frame to a Metal-compatible pixel buffer
     func lastFrameAsPixelBuffer() -> CVPixelBuffer {
-        _lastFrame.toPixelBuffer()
+        os_unfair_lock_lock(&_lock)
+        let frame = _lastFrame
+        os_unfair_lock_unlock(&_lock)
+        return frame.toPixelBuffer()
     }
-    
+
     /// Resets the last frame to a default checkerboard pattern
     func resetToCheckerboard(
         size: CGSize = CGSize(width: 1280, height: 720),
@@ -45,10 +55,12 @@ final class FrameStore {
             color2: color2,
             squareSize: squareSize
         ) {
+            os_unfair_lock_lock(&_lock)
             _lastFrame = CIImage(cgImage: cgImage)
+            os_unfair_lock_unlock(&_lock)
         }
     }
-    
+
     /// Utility method to generate a checkerboard CGImage
     static func createCheckerboardCGImage(
         size: CGSize,
@@ -62,12 +74,12 @@ final class FrameStore {
         filter.color1 = color2
         filter.width = squareSize
         filter.center = CGPoint(x: size.width / 2, y: size.height / 2)
-        
+
         guard let ciImage = filter.outputImage else {
             Logger.error("Failed to generate checkerboard image")
             return nil
         }
-        
+
         return context.createCGImage(ciImage, from: CGRect(origin: .zero, size: size))
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct FilterBuilderApp: App {
-    @State private var contentViewModel = ContentViewModel(compositionPlayer: CICompositionPlayer())
+    @State private var contentViewModel = ContentViewModel(compositionPlayer: CICompositionPlayerViewModel())
 
     init() {
         BookmarkManager.restoreScopedBookmarks()

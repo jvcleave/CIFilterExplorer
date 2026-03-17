@@ -267,7 +267,13 @@ extension CIFilter
     }
 
     /// Returns true if this filter requires a finite-extent input image.
+    /// Uses audit results if available, otherwise falls back to heuristic detection.
     var requiresFiniteExtent: Bool {
+        let runner = CIFilterAuditRunner.shared
+        if runner.hasRun {
+            return runner.filtersRequiringFiniteExtent.contains(name)
+        }
+        // Fallback: detect inputExtent with zero-rect default
         for key in inputKeys {
             guard let attr = attributes[key] as? [String: Any] else { continue }
             let classType = attr[kCIAttributeClass] as? String
@@ -278,28 +284,58 @@ extension CIFilter
                 }
             }
         }
-        let finiteExtentFilters: Set<String> = [
-            "CISignedDistanceGradientFromRedMask",
-        ]
-        return finiteExtentFilters.contains(name)
+        return false
     }
 
     /// Sets sensible default values for any required parameters that are currently nil.
+    /// Safe to call from any thread (e.g. AVFoundation compositor queue).
     func setDefaultsForMissingParameters(sourceExtent: CGRect, sourceImage: CIImage? = nil) {
         for key in inputKeys where key != kCIInputImageKey {
-            if value(forKey: key) != nil { continue }
-
             guard let attr = attributes[key] as? [String: Any] else { continue }
             let classType = attr[kCIAttributeClass] as? String
+            let currentValue = value(forKey: key)
+
+            // For extent/rectangle vectors, replace empty rects (e.g. default CGRect.zero)
+            // that cause "extent is empty" errors at render time.
+            let isExtentKey = classType == "CIVector"
+                && ((attr[kCIAttributeType] as? String) == kCIAttributeTypeRectangle
+                    || key.lowercased().contains("extent"))
+
+            if isExtentKey {
+                let needsUpdate: Bool
+                if let vec = currentValue as? CIVector, vec.count >= 4 {
+                    let rect = vec.cgRectValue
+                    needsUpdate = rect.isEmpty || rect == .zero
+                } else {
+                    needsUpdate = currentValue == nil
+                }
+                if needsUpdate {
+                    setValue(CIVector(cgRect: sourceExtent), forKey: key)
+                }
+                continue
+            }
+
+            // For CIVector params that have an all-zero default, provide a smart identity value.
+            // This prevents convolution filters, color polynomial filters, etc. from producing
+            // black output or render errors due to zero-valued kernels/coefficients.
+            if classType == "CIVector", let vec = currentValue as? CIVector {
+                let isAllZero = (0..<vec.count).allSatisfy { vec.value(at: $0) == 0 }
+                if isAllZero && vec.count > 0 {
+                    if let smartDefault = CIFilter.smartVectorDefault(forKey: key, count: vec.count, filterName: name) {
+                        setValue(smartDefault, forKey: key)
+                    }
+                    continue
+                }
+            }
+
+            if currentValue != nil { continue }
 
             switch classType {
             case "CIColor":
                 setValue(CIFilter.defaultColor(forKey: key), forKey: key)
             case "CIVector":
                 let attrType = attr[kCIAttributeType] as? String
-                if attrType == kCIAttributeTypeRectangle || key.lowercased().contains("extent") {
-                    setValue(CIVector(cgRect: sourceExtent), forKey: key)
-                } else if attrType == kCIAttributeTypePosition {
+                if attrType == kCIAttributeTypePosition {
                     setValue(CIVector(x: sourceExtent.midX, y: sourceExtent.midY), forKey: key)
                 } else {
                     setValue(CIVector(x: 0, y: 0), forKey: key)
@@ -312,6 +348,62 @@ extension CIFilter
                 break
             }
         }
+    }
+
+    /// Returns a smart non-zero default for CIVector parameters whose defaults are all zeros.
+    /// This provides identity kernels for convolution filters and pass-through coefficients
+    /// for color polynomial/matrix filters so they produce visible output.
+    static func smartVectorDefault(forKey key: String, count: Int, filterName: String) -> CIVector? {
+        let lower = key.lowercased()
+
+        // Convolution weights: identity kernel (center element = 1, rest = 0)
+        if lower.contains("weight") {
+            var values = [CGFloat](repeating: 0, count: count)
+            values[count / 2] = 1.0
+            return CIVector(values: &values, count: count)
+        }
+
+        // Color polynomial coefficients: identity = [0, 1, 0, 0, ...] (linear pass-through)
+        // CIColorPolynomial uses [a0, a1, a2, a3] where output = a0 + a1*x + a2*x^2 + a3*x^3
+        if lower.contains("coefficient") || lower.contains("polynomial") {
+            var values = [CGFloat](repeating: 0, count: count)
+            if count >= 2 { values[1] = 1.0 } // linear term = 1 for pass-through
+            return CIVector(values: &values, count: count)
+        }
+
+        // Color matrix row vectors (inputRVector, inputGVector, etc.):
+        // Identity for RGBA matrix means R=[1,0,0,0], G=[0,1,0,0], B=[0,0,1,0], A=[0,0,0,1]
+        if filterName.contains("ColorMatrix") || filterName.contains("ColorCrossPolynomial") {
+            if lower.contains("rvector") || lower.contains("redcoeff") {
+                return CIFilter.identityChannelVector(channel: 0, count: count)
+            }
+            if lower.contains("gvector") || lower.contains("greencoeff") {
+                return CIFilter.identityChannelVector(channel: 1, count: count)
+            }
+            if lower.contains("bvector") || lower.contains("bluecoeff") {
+                return CIFilter.identityChannelVector(channel: 2, count: count)
+            }
+            if lower.contains("avector") || lower.contains("alphacoeff") {
+                return CIFilter.identityChannelVector(channel: 3, count: count)
+            }
+            // Bias vector stays zero
+            if lower.contains("bias") { return nil }
+        }
+
+        // CIColorClamp: minComponents should be [0,0,0,0], maxComponents should be [1,1,1,1]
+        if lower.contains("max") {
+            var values = [CGFloat](repeating: 1, count: count)
+            return CIVector(values: &values, count: count)
+        }
+
+        return nil
+    }
+
+    /// Returns an identity vector for a specific RGBA channel.
+    private static func identityChannelVector(channel: Int, count: Int) -> CIVector {
+        var values = [CGFloat](repeating: 0, count: count)
+        if channel < count { values[channel] = 1.0 }
+        return CIVector(values: &values, count: count)
     }
 
     /// Returns a contextually appropriate default CIColor for a given parameter key.
@@ -329,6 +421,7 @@ extension CIFilter
     }
 
     /// Returns a contextually appropriate default CIImage for a given parameter key.
+    /// Safe to call from any thread. Falls back to a gray image if no sourceImage is provided.
     static func defaultImage(forKey key: String, extent: CGRect, sourceImage: CIImage?) -> CIImage {
         let lower = key.lowercased()
 
@@ -353,7 +446,9 @@ extension CIFilter
         if let src = sourceImage {
             return src.cropped(to: extent)
         }
-        return FrameStore.shared.lastFrame.cropped(to: extent)
+        // Thread-safe fallback — no FrameStore access needed since sourceImage
+        // is always provided at render time from the compositor.
+        return CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: extent)
     }
 
     /// Returns true if all required input parameters have non-nil values.

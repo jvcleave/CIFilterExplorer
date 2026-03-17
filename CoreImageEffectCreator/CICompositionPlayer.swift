@@ -2,16 +2,14 @@ import AVFoundation
 import CoreImage
 import Foundation
 
-@MainActor
-@Observable
-class CICompositionPlayer
+class CICompositionPlayerEngine
 {
-    var playerItem: AVPlayerItem?
+    var filters: [(CIImage, CGRect) -> CIImage] = []
+    var onPlayerItemReady: ((AVPlayerItem) -> Void)?
 
-    @ObservationIgnored private var player: AVPlayer?
-    @ObservationIgnored private var observer: Any?
-    @ObservationIgnored var filters: [(CIImage, CGRect) -> CIImage] = []
-    @ObservationIgnored private var currentVideoURL: URL?
+    private var player: AVPlayer?
+    private var observer: Any?
+    private var currentVideoURL: URL?
 
     func loadVideoFromURL(_ url: URL) async
     {
@@ -53,8 +51,8 @@ class CICompositionPlayer
                 item.videoComposition = videoComposition
             }
 
-            playerItem = item
             setupPlayer(with: item)
+            onPlayerItemReady?(item)
         }
         catch
         {

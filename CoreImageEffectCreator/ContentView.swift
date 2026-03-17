@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AVKit
 
@@ -21,15 +22,24 @@ class ContentViewModel
 {
     var isImporting = false
     var loggingEnabled = Logger.isEnabled
+    var playerItem: AVPlayerItem?
 
-    @ObservationIgnored let compositionPlayer: CICompositionPlayer
+    @ObservationIgnored let compositionPlayer: CICompositionPlayerViewModel
     @ObservationIgnored let filterPickerViewModel: FilterPickerViewModel
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
-    init(compositionPlayer: CICompositionPlayer)
+    init(compositionPlayer: CICompositionPlayerViewModel)
     {
         self.compositionPlayer = compositionPlayer
         self.filterPickerViewModel = FilterPickerViewModel()
         self.filterPickerViewModel.setCompositionPlayer(compositionPlayer)
+
+        compositionPlayer.$playerItem
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] item in
+                self?.playerItem = item
+            }
+            .store(in: &cancellables)
     }
 
     func handleImportedURL(_ url: URL)
@@ -68,6 +78,11 @@ struct ContentView: View {
                     Button("Open Video") {
                         viewModel.isImporting = true
                     }
+                    Button("Audit Filters") {
+                        CIFilterAuditRunner.shared.run(
+                            filterModel: viewModel.filterPickerViewModel.model
+                        )
+                    }
                     Toggle("Log", isOn: $viewModel.loggingEnabled)
                         .toggleStyle(.switch)
                         .onChange(of: viewModel.loggingEnabled) { Logger.isEnabled = $0 }
@@ -81,7 +96,7 @@ struct ContentView: View {
             .frame(minWidth: 250)
         } detail: {
             VStack {
-                if viewModel.compositionPlayer.playerItem != nil {
+                if viewModel.playerItem != nil {
                     VideoPlayerView(player: viewModel.compositionPlayer.currentPlayer())
                         .frame(minHeight: 400)
                 } else {

@@ -13,8 +13,8 @@ enum LogLevel: Int, Comparable {
 }
 
 enum Logger {
-    static var level: LogLevel = .debug
-    static var isEnabled: Bool = true
+    nonisolated(unsafe) static var level: LogLevel = .debug
+    nonisolated(unsafe) static var isEnabled: Bool = true
 
     static func debug(_ message: @autoclosure () -> String) {
         log(message(), at: .debug)
