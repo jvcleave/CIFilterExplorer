@@ -3,6 +3,7 @@ import Foundation
 import AVFoundation
 import CoreImage.CIFilterBuiltins
 
+@MainActor
 final class FrameStore {
     static let shared = FrameStore()
     
@@ -63,7 +64,7 @@ final class FrameStore {
         filter.center = CGPoint(x: size.width / 2, y: size.height / 2)
         
         guard let ciImage = filter.outputImage else {
-            print("❌ Failed to generate checkerboard image")
+            Logger.error("Failed to generate checkerboard image")
             return nil
         }
         
