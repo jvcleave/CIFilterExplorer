@@ -17,6 +17,12 @@ struct TransformParamView: View
                 Text("Scale X:")
                     .font(.caption)
                     .frame(width: 80, alignment: .leading)
+
+                Slider(
+                    value: $param.scaleX,
+                    in: param.scaleXSliderMin ... param.scaleXSliderMax
+                )
+
                 TextField(
                     "Scale X",
                     value: $param.scaleX,
@@ -33,6 +39,12 @@ struct TransformParamView: View
                 Text("Scale Y:")
                     .font(.caption)
                     .frame(width: 80, alignment: .leading)
+
+                Slider(
+                    value: $param.scaleY,
+                    in: param.scaleYSliderMin ... param.scaleYSliderMax
+                )
+
                 TextField(
                     "Scale Y",
                     value: $param.scaleY,
@@ -49,6 +61,12 @@ struct TransformParamView: View
                 Text("Rotation:")
                     .font(.caption)
                     .frame(width: 80, alignment: .leading)
+
+                Slider(
+                    value: $param.rotation,
+                    in: param.rotationSliderMin ... param.rotationSliderMax
+                )
+
                 TextField(
                     "Radians",
                     value: $param.rotation,
@@ -65,6 +83,12 @@ struct TransformParamView: View
                 Text("Translate X:")
                     .font(.caption)
                     .frame(width: 80, alignment: .leading)
+
+                Slider(
+                    value: $param.translateX,
+                    in: param.translateXSliderMin ... param.translateXSliderMax
+                )
+
                 TextField(
                     "X",
                     value: $param.translateX,
@@ -81,6 +105,12 @@ struct TransformParamView: View
                 Text("Translate Y:")
                     .font(.caption)
                     .frame(width: 80, alignment: .leading)
+
+                Slider(
+                    value: $param.translateY,
+                    in: param.translateYSliderMin ... param.translateYSliderMax
+                )
+
                 TextField(
                     "Y",
                     value: $param.translateY,

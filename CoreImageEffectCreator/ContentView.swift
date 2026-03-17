@@ -77,6 +77,10 @@ struct ContentView: View {
                             await CIFilterAuditRunner.shared.runInBackground(
                                 filterModel: viewModel.filterPickerViewModel.model
                             )
+                            if let path = CIFilterAuditRunner.shared.logFilePath {
+                                Logger.info("[CIFilterAudit] Log file: \(path)")
+                                print("[CIFilterAudit] Log file: \(path)")
+                            }
                         }
                     }
                     Toggle("Log", isOn: $viewModel.loggingEnabled)
@@ -93,7 +97,7 @@ struct ContentView: View {
         } detail: {
             VStack {
                 if viewModel.playerItem != nil {
-                    VideoPlayerView(player: viewModel.compositionPlayer.currentPlayer())
+                    VideoPlayerView(player: viewModel.compositionPlayer.player)
                         .frame(minHeight: 400)
                 } else {
                     Text("Select a video to begin")

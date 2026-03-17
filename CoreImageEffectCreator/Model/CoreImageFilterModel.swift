@@ -31,26 +31,9 @@ struct CoreImageFilterModel
         "CICategoryApplePrivate",
     ]
 
-    private static let exclusions: Set<String> = [
-        "CIQRCodeGenerator",
-        "CIPDF417BarcodeGenerator",
-        "CICode128BarcodeGenerator",
-        "CIAztecCodeGenerator",
-        "CIColorCubeWithColorSpace",
-        "CIColorCube",
-        "CIAffineTransform",
-        "CIAffineClamp",
-        "CIAffineTile",
-        "CICrop",
-    ]
+    private static let exclusions: Set<String> = []
 
-    private static let bannedKeys = [
-        "inputBackgroundImage",
-        "inputShadingImage",
-        "inputPaletteImage",
-        "inputMaskImage",
-        "inputMask",
-    ]
+    private static let bannedKeys: [String] = []
 
     /// Lightweight empty init — UI can display immediately.
     init() {}

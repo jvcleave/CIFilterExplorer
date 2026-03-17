@@ -1,30 +1,52 @@
 import AVFoundation
-import Combine
-import CoreImage
 import Foundation
 
 @MainActor
 class CICompositionPlayerViewModel: ObservableObject
 {
     @Published var playerItem: AVPlayerItem?
+    @Published var player: AVPlayer?
 
     let engine: CICompositionPlayerEngine
-
-    var filters: [(CIImage, CGRect) -> CIImage] {
-        get { engine.filters }
-        set { engine.filters = newValue }
-    }
+    private var observer: NSObjectProtocol?
 
     init()
     {
-        let engine = CICompositionPlayerEngine()
-        self.engine = engine
+        self.engine = CICompositionPlayerEngine()
 
-        engine.onPlayerItemReady = { [weak self] item in
-            DispatchQueue.main.async {
-                self?.playerItem = item
+        Task
+        {
+            await engine.setOnPlayerItemReady { [weak self] item in
+                if let viewModel = self
+                {
+                    viewModel.playerItem = item
+
+                    if let observer = viewModel.observer
+                    {
+                        NotificationCenter.default.removeObserver(observer)
+                    }
+
+                    let activePlayer = AVPlayer(playerItem: item)
+                    viewModel.player = activePlayer
+                    viewModel.observer = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime,
+                        object: item,
+                        queue: .main
+                    )
+                    { _ in
+                        activePlayer.seek(to: .zero)
+                        activePlayer.play()
+                    }
+
+                    activePlayer.play()
+                }
             }
         }
+    }
+
+    func setFilters(_ updatedFilters: [CICompositionPlayerEngine.FilterClosure]) async
+    {
+        await engine.setFilters(updatedFilters)
     }
 
     func loadVideoFromURL(_ url: URL) async
@@ -35,10 +57,5 @@ class CICompositionPlayerViewModel: ObservableObject
     func reloadComposition() async
     {
         await engine.reloadComposition()
-    }
-
-    func currentPlayer() -> AVPlayer?
-    {
-        engine.currentPlayer()
     }
 }

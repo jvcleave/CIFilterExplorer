@@ -19,6 +19,12 @@ struct PositionParamView: View
                 {
                     Text(axisLabel(for: index))
                         .font(.caption)
+                        .frame(width: 32, alignment: .leading)
+
+                    Slider(
+                        value: $param.values[index],
+                        in: param.sliderMins[index] ... param.sliderMaxs[index]
+                    )
 
                     TextField(
                         "Value",

@@ -10,6 +10,16 @@ class TransformParam: Identifiable
     @ObservationIgnored let label: String
     @ObservationIgnored let description: String?
     @ObservationIgnored let update: (NSAffineTransform) -> Void
+    @ObservationIgnored var scaleXSliderMin: CGFloat = -4
+    @ObservationIgnored var scaleXSliderMax: CGFloat = 4
+    @ObservationIgnored var scaleYSliderMin: CGFloat = -4
+    @ObservationIgnored var scaleYSliderMax: CGFloat = 4
+    @ObservationIgnored var rotationSliderMin: CGFloat = -(CGFloat.pi * 2)
+    @ObservationIgnored var rotationSliderMax: CGFloat = CGFloat.pi * 2
+    @ObservationIgnored var translateXSliderMin: CGFloat = -500
+    @ObservationIgnored var translateXSliderMax: CGFloat = 500
+    @ObservationIgnored var translateYSliderMin: CGFloat = -500
+    @ObservationIgnored var translateYSliderMax: CGFloat = 500
 
     var scaleX: CGFloat = 1.0 { didSet { applyTransform() } }
     var scaleY: CGFloat = 1.0 { didSet { applyTransform() } }
@@ -38,6 +48,67 @@ class TransformParam: Identifiable
             translateX = CGFloat(s.tX)
             translateY = CGFloat(s.tY)
             rotation = CGFloat(atan2(Double(s.m12), Double(s.m11)))
+        }
+
+        let scaleXMagnitude = abs(scaleX)
+        if scaleXMagnitude < 0.001
+        {
+            scaleXSliderMin = -4
+            scaleXSliderMax = 4
+        }
+        else
+        {
+            scaleXSliderMin = Swift.min(-4, scaleX - scaleXMagnitude * 2)
+            scaleXSliderMax = Swift.max(4, scaleX + scaleXMagnitude * 2)
+        }
+
+        let scaleYMagnitude = abs(scaleY)
+        if scaleYMagnitude < 0.001
+        {
+            scaleYSliderMin = -4
+            scaleYSliderMax = 4
+        }
+        else
+        {
+            scaleYSliderMin = Swift.min(-4, scaleY - scaleYMagnitude * 2)
+            scaleYSliderMax = Swift.max(4, scaleY + scaleYMagnitude * 2)
+        }
+
+        let rotationMagnitude = abs(rotation)
+        let rotationBound = CGFloat.pi * 2
+        if rotationMagnitude < 0.001
+        {
+            rotationSliderMin = -rotationBound
+            rotationSliderMax = rotationBound
+        }
+        else
+        {
+            rotationSliderMin = Swift.min(-rotationBound, rotation - rotationMagnitude * 2)
+            rotationSliderMax = Swift.max(rotationBound, rotation + rotationMagnitude * 2)
+        }
+
+        let translateXMagnitude = abs(translateX)
+        if translateXMagnitude < 0.001
+        {
+            translateXSliderMin = -500
+            translateXSliderMax = 500
+        }
+        else
+        {
+            translateXSliderMin = Swift.min(-500, translateX - translateXMagnitude * 2)
+            translateXSliderMax = Swift.max(500, translateX + translateXMagnitude * 2)
+        }
+
+        let translateYMagnitude = abs(translateY)
+        if translateYMagnitude < 0.001
+        {
+            translateYSliderMin = -500
+            translateYSliderMax = 500
+        }
+        else
+        {
+            translateYSliderMin = Swift.min(-500, translateY - translateYMagnitude * 2)
+            translateYSliderMax = Swift.max(500, translateY + translateYMagnitude * 2)
         }
     }
 

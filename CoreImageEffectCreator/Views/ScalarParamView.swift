@@ -18,6 +18,8 @@ struct ScalarParamView: View
                     .foregroundColor(.gray)
             }
 
+            Slider(value: $param.value, in: param.sliderMin ... param.sliderMax)
+
             HStack
             {
                 TextField(

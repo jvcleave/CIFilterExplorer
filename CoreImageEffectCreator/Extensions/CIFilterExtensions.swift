@@ -159,6 +159,16 @@ extension CIFilter
         }
     }
 
+    public func getTimeInputKeys() -> [String]
+    {
+        getRawInputKeys().filter
+        { key in
+            guard let entry = attributes[key] as? [String: Any] else { return false }
+            let attrType = entry[kCIAttributeType] as? String
+            return attrType == kCIAttributeTypeTime
+        }
+    }
+
     public func getUnboundedScalarKeys() -> [String]
     {
         getRawInputKeys().filter

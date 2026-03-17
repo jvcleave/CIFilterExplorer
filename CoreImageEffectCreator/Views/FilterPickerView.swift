@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage.CIFilterBuiltins
+import CoreMedia
 import SwiftUI
 
 @MainActor
@@ -117,21 +118,6 @@ class FilterPickerViewModel
 
         let paramStore = FilterParameterStore(filterName: filterName, filter: analyzer.filter)
 
-        compositionPlayer.filters = [
-            { image, sourceExtent in
-                guard let filter = CIFilter(name: paramStore.filterName) else { return image }
-                let params = paramStore.snapshot()
-                for (key, value) in params {
-                    filter.setValue(value, forKey: key)
-                }
-                let inputImage = paramStore.needsFiniteExtent ? image.cropped(to: sourceExtent) : image
-                filter.setValue(inputImage, forKey: kCIInputImageKey)
-                filter.setDefaultsForMissingParameters(sourceExtent: sourceExtent, sourceImage: image)
-                guard filter.allRequiredParametersSet else { return image }
-                return filter.outputImage ?? image
-            },
-        ]
-
         parameterEditorViewModel = FilterParameterEditorViewModel(
             filterWrapper: analyzer,
             paramStore: paramStore
@@ -139,6 +125,37 @@ class FilterPickerViewModel
 
         Task
         {
+            await compositionPlayer.setFilters([
+                { image, sourceExtent, compositionTime in
+                    // Auto-cycle time parameters for transition filters
+                    if paramStore.autoCycleTime && !paramStore.timeKeys.isEmpty
+                    {
+                        let seconds = CMTimeGetSeconds(compositionTime)
+                        let cycledTime = fmod(seconds / paramStore.cycleDuration, 1.0)
+                        for key in paramStore.timeKeys
+                        {
+                            paramStore.set(NSNumber(value: cycledTime), forKey: key)
+                        }
+                    }
+
+                    if let filter = CIFilter(name: paramStore.filterName)
+                    {
+                        let params = paramStore.snapshot()
+                        for (key, value) in params
+                        {
+                            filter.setValue(value, forKey: key)
+                        }
+                        let inputImage = paramStore.needsFiniteExtent ? image.cropped(to: sourceExtent) : image
+                        filter.setValue(inputImage, forKey: kCIInputImageKey)
+                        filter.setDefaultsForMissingParameters(sourceExtent: sourceExtent, sourceImage: image)
+                        if filter.allRequiredParametersSet
+                        {
+                            return filter.outputImage ?? image
+                        }
+                    }
+                    return image
+                },
+            ])
             await compositionPlayer.reloadComposition()
         }
     }

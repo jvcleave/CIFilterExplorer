@@ -15,7 +15,7 @@ struct FilterAuditResult {
 }
 
 final class CIFilterAuditRunner: @unchecked Sendable {
-    nonisolated(unsafe) static let shared = CIFilterAuditRunner()
+    static let shared = CIFilterAuditRunner()
 
     private(set) var results: [String: FilterAuditResult] = [:]
     private(set) var filtersRequiringFiniteExtent: Set<String> = []
@@ -47,7 +47,10 @@ final class CIFilterAuditRunner: @unchecked Sendable {
     func runInBackground(filterModel: CoreImageFilterModel) async {
         await Task.detached(priority: .utility) {
             if self.loadCachedResults() {
-                Logger.info("[CIFilterAudit] Loaded cached audit results")
+                if let url = self.cacheFileURL() {
+                    self.logFilePath = url.path
+                    Logger.info("[CIFilterAudit] Loaded cached audit results from: \(url.path)")
+                }
                 return
             }
             self.run(filterModel: filterModel)

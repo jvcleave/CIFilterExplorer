@@ -1,17 +1,26 @@
 import AVFoundation
 import CoreImage
+import CoreMedia
 import Foundation
 
-class CICompositionPlayerEngine
+actor CICompositionPlayerEngine
 {
-    var filters: [(CIImage, CGRect) -> CIImage] = []
-    var onPlayerItemReady: ((AVPlayerItem) -> Void)?
+    typealias FilterClosure = @Sendable (_ image: CIImage, _ sourceExtent: CGRect, _ compositionTime: CMTime) -> CIImage
 
-    private var player: AVPlayer?
-    private var observer: Any?
+    private var filters: [FilterClosure] = []
     private var currentVideoURL: URL?
+    private var onPlayerItemReady: (@MainActor @Sendable (AVPlayerItem) -> Void)?
 
-    @MainActor
+    func setFilters(_ updatedFilters: [FilterClosure])
+    {
+        filters = updatedFilters
+    }
+
+    func setOnPlayerItemReady(_ callback: (@MainActor @Sendable (AVPlayerItem) -> Void)?)
+    {
+        onPlayerItemReady = callback
+    }
+
     func loadVideoFromURL(_ url: URL) async
     {
         currentVideoURL = url
@@ -46,14 +55,23 @@ class CICompositionPlayerEngine
                 at: .zero
             )
 
-            let item = AVPlayerItem(asset: composition)
-            if let videoComposition = await makeVideoComposition(for: asset)
+            let filterClosures = filters
+            let item = await MainActor.run { AVPlayerItem(asset: composition) }
+            if let videoComposition = await makeVideoComposition(
+                for: asset,
+                filterClosures: filterClosures
+            )
             {
-                item.videoComposition = videoComposition
+                await MainActor.run
+                {
+                    item.videoComposition = videoComposition
+                }
             }
 
-            setupPlayer(with: item)
-            onPlayerItemReady?(item)
+            if let onPlayerItemReady = onPlayerItemReady
+            {
+                await onPlayerItemReady(item)
+            }
         }
         catch
         {
@@ -61,55 +79,28 @@ class CICompositionPlayerEngine
         }
     }
 
-    @MainActor
     func reloadComposition() async
     {
-        guard let url = currentVideoURL else { return }
-        await loadVideoFromURL(url)
-    }
-
-    @MainActor
-    func currentPlayer() -> AVPlayer?
-    {
-        player
-    }
-
-    @MainActor
-    private func setupPlayer(with item: AVPlayerItem)
-    {
-        player = AVPlayer(playerItem: item)
-
-        if let observer = observer
+        if let url = currentVideoURL
         {
-            NotificationCenter.default.removeObserver(observer)
+            await loadVideoFromURL(url)
         }
-
-        let activePlayer = player
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        )
-        { _ in
-            activePlayer?.seek(to: .zero)
-            activePlayer?.play()
-        }
-
-        player?.play()
     }
 
-    @MainActor
-    private func makeVideoComposition(for asset: AVAsset) async -> AVVideoComposition?
+    private func makeVideoComposition(
+        for asset: AVAsset,
+        filterClosures: [FilterClosure]
+    ) async -> AVVideoComposition?
     {
         do
         {
-            let filterClosures = filters
             return try await AVVideoComposition.videoComposition(
                 with: asset,
                 applyingCIFiltersWithHandler: { request in
                     let sourceExtent = request.sourceImage.extent
+                    let compositionTime = request.compositionTime
                     var image = request.sourceImage.clampedToExtent()
-                    filterClosures.forEach { filterClosure in image = filterClosure(image, sourceExtent) }
+                    filterClosures.forEach { filterClosure in image = filterClosure(image, sourceExtent, compositionTime) }
 
                     let cropped = image.cropped(to: request.sourceImage.extent)
                     FrameStore.shared.lastFrame = cropped

@@ -19,6 +19,18 @@ class FilterParameterEditorViewModel
     @ObservationIgnored let filterWrapper: CIFilterAnalyzer
     @ObservationIgnored let paramStore: FilterParameterStore
 
+    var hasTimeParams: Bool { !paramStore.timeKeys.isEmpty }
+
+    var autoCycleTime: Bool {
+        get { paramStore.autoCycleTime }
+        set { paramStore.autoCycleTime = newValue }
+    }
+
+    var cycleDuration: Double {
+        get { paramStore.cycleDuration }
+        set { paramStore.cycleDuration = newValue }
+    }
+
     var unhandledInputKeys: [String]
     {
         return filterWrapper.unhandledInputKeys
@@ -221,6 +233,29 @@ struct FilterParameterEditorView: View
                     Text(viewModel.filterTechnicalName)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                }
+
+                if viewModel.hasTimeParams
+                {
+                    VStack(alignment: .leading, spacing: 8)
+                    {
+                        Toggle("Auto-cycle time", isOn: Bindable(viewModel).autoCycleTime)
+
+                        if viewModel.autoCycleTime
+                        {
+                            HStack
+                            {
+                                Text("Cycle: \(viewModel.cycleDuration, specifier: "%.1f")s")
+                                    .font(.caption)
+                                    .frame(width: 70, alignment: .leading)
+                                Slider(
+                                    value: Bindable(viewModel).cycleDuration,
+                                    in: 0.5 ... 10.0,
+                                    step: 0.5
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if !viewModel.sliders.isEmpty
