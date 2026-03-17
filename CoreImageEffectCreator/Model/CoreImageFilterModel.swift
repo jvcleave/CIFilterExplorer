@@ -1,0 +1,117 @@
+import CoreImage
+
+struct CoreImageFilterModel
+{
+    var allImageKeys = [String]()
+    var filterDict = [String: [String]]()
+    var sections = [String]()
+
+    private let selectedFilterCategories = [
+        kCICategoryDistortionEffect,
+        kCICategoryGeometryAdjustment,
+        kCICategoryCompositeOperation,
+        kCICategoryHalftoneEffect,
+        kCICategoryColorAdjustment,
+        kCICategoryColorEffect,
+        kCICategoryTransition,
+        kCICategoryTileEffect,
+        kCICategoryGenerator,
+        kCICategoryReduction,
+        kCICategoryGradient,
+        kCICategoryStylize,
+        kCICategorySharpen,
+        kCICategoryBlur,
+        kCICategoryVideo,
+        kCICategoryStillImage,
+        kCICategoryInterlaced,
+        kCICategoryNonSquarePixels,
+        kCICategoryHighDynamicRange,
+        kCICategoryBuiltIn,
+        kCICategoryFilterGenerator,
+        "CICategoryApplePrivate",
+    ]
+
+    private let exclusions = [
+        "CIQRCodeGenerator",
+        "CIPDF417BarcodeGenerator",
+        "CICode128BarcodeGenerator",
+        "CIAztecCodeGenerator",
+        "CIColorCubeWithColorSpace",
+        "CIColorCube",
+        "CIAffineTransform",
+        "CIAffineClamp",
+        "CIAffineTile",
+        "CICrop",
+    ]
+
+    private let bannedKeys = [
+        "inputBackgroundImage",
+        "inputShadingImage",
+        "inputPaletteImage",
+        "inputMaskImage",
+        "inputMask",
+    ]
+
+    init()
+    {
+        var unhandledKeyCounts: [String: Int] = [:]
+
+        for category in selectedFilterCategories
+        {
+            let filterNames = CIFilter.filterNames(inCategory: category)
+            var supportedFilters = [String]()
+
+            for filterName in filterNames
+            {
+                guard isSupported(filterName),
+                      !exclusions.contains(filterName),
+                      let filter = CIFilter(name: filterName) else { continue }
+
+                supportedFilters.append(filterName)
+
+                _ = filter.hasEditableParams()
+                let imageKeys = filter.getImageInputKeys()
+                for imageKey in imageKeys where !allImageKeys.contains(imageKey)
+                {
+                    allImageKeys.append(imageKey)
+                }
+
+                let analyzer = CIFilterAnalyzer(filterName: filterName)
+                if analyzer.hasUnhandledInputs
+                {
+                    for key in analyzer.unhandledInputKeys
+                    {
+                        unhandledKeyCounts[key, default: 0] += 1
+                    }
+                    Logger.debug("\(analyzer.filter.name): \(analyzer.attributes)")
+                }
+            }
+
+            if !supportedFilters.isEmpty
+            {
+                filterDict[category] = supportedFilters
+                sections.append(category)
+            }
+        }
+        let sortedUnhandled = unhandledKeyCounts.sorted { $0.value > $1.value }
+
+        Logger.debug("Unhandled Input Keys by Frequency:")
+        for (key, count) in sortedUnhandled {
+            Logger.debug("  \(key): \(count)")
+        }
+    }
+
+    func isSupported(_ filterName: String) -> Bool
+    {
+        guard let filter = CIFilter(name: filterName) else { return false }
+        if !filter.hasInputKey("inputImage") { return false }
+        if bannedKeys.contains(where: { filter.hasInputKey($0) }) { return false }
+        return true
+    }
+
+    func sectionTitle(_ section: Int) -> String
+    {
+        let filterSection = sections[section]
+        return CIFilter.localizedName(forCategory: filterSection)
+    }
+}

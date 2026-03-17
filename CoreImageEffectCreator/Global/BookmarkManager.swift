@@ -16,7 +16,7 @@ final class BookmarkManager
             UserDefaults.standard.set(existingBookmarks, forKey: bookmarkKey)
             UserDefaults.standard.set(url.absoluteString, forKey: lastUsedURLKey)
         } catch {
-            print("Failed to create bookmark for \(url): \(error.localizedDescription)")
+            Logger.error("Failed to create bookmark for \(url): \(error.localizedDescription)")
         }
     }
 
@@ -40,23 +40,23 @@ final class BookmarkManager
                 
                 if isStale
                 {
-                    print("Stale bookmark for \(urlString)")
+                    Logger.warning("Stale bookmark for \(urlString)")
                     continue
                 }
                 
                 if resolvedURL.startAccessingSecurityScopedResource()
                 {
-                    print("Successfully started accessing \(resolvedURL)")
+                    Logger.info("Successfully started accessing \(resolvedURL)")
                     validURLs.append(resolvedURL) // Store valid URLs
                 }
                 else
                 {
-                    print("Failed to start security scope for \(urlString)")
+                    Logger.error("Failed to start security scope for \(urlString)")
                 }
             }
             catch
             {
-                print("Failed to resolve bookmark for \(urlString): \(error.localizedDescription)")
+                Logger.error("Failed to resolve bookmark for \(urlString): \(error.localizedDescription)")
             }
         }
         return validURLs
@@ -68,11 +68,11 @@ final class BookmarkManager
         var existingBookmarks = loadBookmarks()
         if let removedBookmark = existingBookmarks.removeValue(forKey: url.absoluteString)
         {
-            print("Removed bookmark for \(url): \(removedBookmark)")
+            Logger.info("Removed bookmark for \(url): \(removedBookmark)")
         }
         else
         {
-            print("No bookmark found for \(url)")
+            Logger.warning("No bookmark found for \(url)")
         }
         UserDefaults.standard.set(existingBookmarks, forKey: bookmarkKey)
     }
@@ -88,20 +88,20 @@ final class BookmarkManager
             let resolvedURL = try URL(resolvingBookmarkData: bookmarkData, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
             
             if isStale {
-                print("Stale bookmark for last-used video.")
+                Logger.warning("Stale bookmark for last-used video.")
                 return nil
             }
             
             if resolvedURL.startAccessingSecurityScopedResource() {
-                print("Restored last-used video: \(resolvedURL.lastPathComponent)")
+                Logger.info("Restored last-used video: \(resolvedURL.lastPathComponent)")
                 return resolvedURL
             } else {
-                print("Failed to start security scope for last-used video.")
+                Logger.error("Failed to start security scope for last-used video.")
                 return nil
             }
             
         } catch {
-            print("Error resolving last-used video bookmark: \(error)")
+            Logger.error("Error resolving last-used video bookmark: \(error)")
             return nil
         }
     }
